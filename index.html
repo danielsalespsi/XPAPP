@@ -1,0 +1,1983 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<meta name="theme-color" content="#0A0A0A" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>Rotina</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230A0A0A'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='%233B82F6' stroke-width='10' stroke-linecap='round' stroke-dasharray='150 200' transform='rotate(-90 50 50)'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230A0A0A'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='%233B82F6' stroke-width='10' stroke-linecap='round' stroke-dasharray='150 200' transform='rotate(-90 50 50)'/%3E%3C/svg%3E" />
+<link rel="manifest" href='data:application/manifest+json,{"name":"Rotina","short_name":"Rotina","start_url":".","display":"standalone","background_color":"#0A0A0A","theme_color":"#0A0A0A","icons":[{"src":"data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2722%27 fill=%27%230A0A0A%27/%3E%3Ccircle cx=%2750%27 cy=%2750%27 r=%2730%27 fill=%27none%27 stroke=%27%233B82F6%27 stroke-width=%2710%27 stroke-linecap=%27round%27/%3E%3C/svg%3E","sizes":"any","type":"image/svg+xml"}]}' />
+<style> html,body{margin:0;padding:0;background:#0A0A0A;} </style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.3.1",
+    "react/": "https://esm.sh/react@18.3.1/",
+    "react-dom": "https://esm.sh/react-dom@18.3.1",
+    "react-dom/": "https://esm.sh/react-dom@18.3.1/",
+    "recharts": "https://esm.sh/recharts@2.12.7?deps=react@18.3.1,react-dom@18.3.1",
+    "lucide-react": "https://esm.sh/lucide-react@0.383.0?deps=react@18.3.1"
+  }
+}
+</script>
+<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-type="module" data-presets="react">
+import { createRoot } from "react-dom/client";
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import {
+  Calendar, Dumbbell, ListChecks, Target, ChevronLeft, ChevronRight,
+  Plus, Check, Trash2, Clock, Play, Pause, RotateCcw, X, Flame,
+  Timer, TrendingUp, ArrowRight, Wallet, Send, Download, Upload, CalendarCheck,
+  Newspaper, Sparkles, Layers, Shield, Trophy, Zap, Swords,
+} from "lucide-react";
+import {
+  BarChart, Bar, LineChart, Line, XAxis, YAxis, ResponsiveContainer,
+  Tooltip, CartesianGrid, RadarChart, PolarGrid, PolarAngleAxis, Radar,
+} from "recharts";
+
+/* ------------------------------------------------------------------ */
+/* Persistência: window.storage (artifact) com fallback p/ localStorage */
+/* ------------------------------------------------------------------ */
+const KEY = "rotina-app-state-v1";
+const store = {
+  async get() {
+    if (typeof window !== "undefined" && window.storage) {
+      try {
+        const r = await window.storage.get(KEY);
+        return r ? JSON.parse(r.value) : null;
+      } catch {
+        return null;
+      }
+    }
+    try {
+      const v = localStorage.getItem(KEY);
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
+  },
+  async set(val) {
+    const s = JSON.stringify(val);
+    if (typeof window !== "undefined" && window.storage) {
+      try { await window.storage.set(KEY, s); return; } catch {}
+    }
+    try { localStorage.setItem(KEY, s); } catch {}
+  },
+};
+
+/* ------------------------------- helpers -------------------------------- */
+const uid = () => Math.random().toString(36).slice(2, 10);
+const pad = (n) => String(n).padStart(2, "0");
+const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseKey = (k) => {
+  const [y, m, d] = k.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const WD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const MO = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const MOF = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const sameDay = (a, b) => keyOf(a) === keyOf(b);
+
+const RING = { workout: "#3B82F6", tasks: "#FFFFFF", goals: "#22C55E" };
+
+const emptyDay = () => ({
+  events: [],
+  tasks: [],
+  workout: { done: false, exercises: [] },
+  goalLog: {},
+});
+
+/* --------------------- plano de treino (ciclo semanal) -------------------- */
+const PROGRAM = {
+  1: { foco: "Corrida de Base + Peitoral Pesado", ex: [
+    { n: "Corrida Zona 2 (ritmo leve)", s: 1, meta: "30–45 min", hint: "Manter ritmo conversacional" },
+    { n: "Flexão Declinada (pés no sofá + mochila)", s: 4, meta: "Falha técnica", hint: "4s na descida, 0s embaixo" },
+    { n: "Flexão Arqueiro", s: 4, meta: "Falha (cada lado)", hint: "Controle absoluto, alternando os lados" },
+    { n: "Dips (mergulho entre cadeiras)", s: 4, meta: "Falha técnica", hint: "Tronco levemente inclinado à frente" },
+    { n: "Prancha de Alta Tensão", s: 3, meta: "45 seg", hint: "Braços estendidos à frente, contração total" },
+  ]},
+  2: { foco: "Pernas (Quadríceps) + Mobilidade", ex: [
+    { n: "Agachamento Búlgaro (mochila)", s: 4, meta: "12–15 (cada lado)", hint: "Pausa de 2s no ponto mais baixo" },
+    { n: "Pistol Squat (apoio no batente)", s: 3, meta: "8–10 (cada lado)", hint: "Descida em 4s, subida controlada" },
+    { n: "Sissy Squat", s: 3, meta: "Falha técnica", hint: "Tronco inclinado pra trás, joelhos à frente" },
+    { n: "Mobilidade (tornozelo/quadril)", s: 1, meta: "15 min", hint: "Amplitude articular dinâmica" },
+  ]},
+  3: { foco: "Costas Pesado + Peitoral Metabólico", ex: [
+    { n: "Remada Invertida (mesa/toalha)", s: 4, meta: "Falha técnica", hint: "Isometria 3s no topo esmagando escápulas" },
+    { n: "Remada na Porta (toalha)", s: 4, meta: "12–15", hint: "Tensão constante na dorsal" },
+    { n: "Flexão Padrão (explosiva)", s: 3, meta: "Falha técnica", hint: "Subida na máxima velocidade" },
+    { n: "Flexão de Joelhos (dropset)", s: 3, meta: "Falha s/ intervalo", hint: "Logo após a flexão padrão" },
+  ]},
+  4: { foco: "Corrida Intervalada + Ombros e Tríceps", ex: [
+    { n: "Tiros de Alta Intensidade (HIIT)", s: 1, meta: "10m aquec. + 8 tiros", hint: "Sprints 30–40s + 1 min caminhada" },
+    { n: "Pike Push-ups (flexão em V)", s: 4, meta: "Falha técnica", hint: "Cabeça à frente das mãos, quadril alto" },
+    { n: "Extensão de Tríceps (parede/balcão)", s: 4, meta: "12–15", hint: "Cotovelos fechados, isolando tríceps" },
+  ]},
+  5: { foco: "Peitoral Alongamento + Posterior de Coxa", ex: [
+    { n: "Flexão com Déficit (livros/blocos)", s: 4, meta: "Falha técnica", hint: "Peito ultrapassa as mãos, 3s embaixo" },
+    { n: "Nordic Hamstring Curl (sofá)", s: 4, meta: "6–8 reps", hint: "Descida excêntrica ultra lenta" },
+    { n: "Elevação Pélvica Unilateral", s: 3, meta: "15 reps", hint: "Contrair glúteo 2s no topo" },
+  ]},
+  6: { foco: "Costas Volume + Bíceps Isolado", ex: [
+    { n: "Pull-overs no Chão (toalha)", s: 4, meta: "12 reps", hint: "Deslizar mãos com abdômen travado" },
+    { n: "Back Widows", s: 4, meta: "15 reps", hint: "Deitado, empurrar cotovelos contra o chão" },
+    { n: "Rosca Bíceps Isométrica (toalha)", s: 3, meta: "45 seg", hint: "Puxar a toalha contra a perna com força máxima" },
+  ]},
+  0: { foco: "Regenerativo Ativo", ex: [
+    { n: "Mobilidade Torácica e Quadril", s: 1, meta: "30 min", hint: "Movimentos fluidos, respiração controlada" },
+    { n: "Caminhada Leve", s: 1, meta: "30–40 min", hint: "Ritmo de passeio, recuperação" },
+  ]},
+};
+
+/* ------------------------------ finanças --------------------------------- */
+const CAT_COLORS = {
+  "Alimentação": "#3B82F6", "Transporte": "#3B82F6", "Contas": "#FFFFFF",
+  "Saúde": "#22C55E", "Lazer": "#FFFFFF", "Pessoal": "#FFFFFF",
+  "Trabalho": "#3B82F6", "Dívidas": "#EF4444", "Outros": "#A3A3A3", "Entrada": "#22C55E",
+};
+const KEYWORDS = {
+  "Dívidas": ["cartão", "cartao", "boleto", "fatura", "dívida", "divida", "nubank", "serasa", "juros", "atrasado"],
+  "Alimentação": ["mercado", "comida", "lanche", "ifood", "restaurante", "padaria", "pizza", "açougue", "acougue", "feira", "marmita", "almoço", "almoco", "janta"],
+  "Transporte": ["gasolina", "combustível", "combustivel", "uber", "99", "ônibus", "onibus", "moto", "óleo", "oleo", "mecânico", "mecanico", "pneu", "estacionamento", "pedágio", "pedagio"],
+  "Contas": ["aluguel", "luz", "energia", "água", "agua", "internet", "condomínio", "condominio", "iptu", "gás", "gas", "empréstimo", "emprestimo", "parcela"],
+  "Saúde": ["farmácia", "farmacia", "remédio", "remedio", "médico", "medico", "dentista", "academia", "suplemento", "whey", "creatina"],
+  "Trabalho": ["das", "mei", "imposto", "taxa", "manutenção", "manutencao"],
+  "Lazer": ["cinema", "jogo", "streaming", "netflix", "spotify", "bar", "festa", "show"],
+  "Pessoal": ["roupa", "tênis", "tenis", "corte", "cabelo", "barbeiro", "presente"],
+};
+const parseMoney = (raw) => {
+  if (raw.includes(",")) return Number(raw.replace(/\./g, "").replace(",", "."));
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(raw)) return Number(raw.replace(/\./g, ""));
+  return Number(raw);
+};
+function parseChatMsg(text) {
+  const t = text.toLowerCase();
+  const m = t.match(/(\d{1,3}(?:\.\d{3})+,\d{1,2}|\d{1,3}(?:\.\d{3})+|\d+,\d{1,2}|\d+(?:\.\d{1,2})?)/);
+  if (!m) return null;
+  const value = parseMoney(m[1]);
+  if (!value || value <= 0) return null;
+  const isIn = /(recebi|ganhei|entrou|caiu|sal[aá]rio|pagamento|lucro|faturei)/.test(t);
+  let category = "Outros";
+  if (isIn) category = "Entrada";
+  else for (const [c, ws] of Object.entries(KEYWORDS)) {
+    if (ws.some((w) => t.includes(w))) { category = c; break; }
+  }
+  return { type: isIn ? "in" : "out", value, category, desc: text.trim() };
+}
+const fmtR$ = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const defaultFixed = () => ([
+  { id: uid(), name: "Aluguel", value: 1138.20, remaining: null, paid: {} },
+  { id: uid(), name: "Luz (média)", value: 200, remaining: null, paid: {} },
+  { id: uid(), name: "IPTU", value: 88.07, remaining: 2, paid: {} },
+  { id: uid(), name: "Internet", value: 135, remaining: null, paid: {} },
+  { id: uid(), name: "Empréstimo", value: 644, remaining: 4, paid: {} },
+  { id: uid(), name: "Condomínio (média)", value: 270, remaining: null, paid: {} },
+]);
+const defaultFinance = () => ({ entries: [], fixed: defaultFixed(), planned: [], debts: [] });
+
+/* -------------------- Almanaque Editorial (@at.danielsales) -------------- */
+const COLACAO = new Date(2026, 7, 8); // 08 de agosto
+const PHASES = [
+  { n: "Fase 1", when: "agora → 08/ago", tag: "autoridade & audiência",
+    rule: "Grade normal + psicologia do cotidiano. Destaques profissionais. Zero menção a serviço. Pré-CRP: nunca \"psicólogo\"." },
+  { n: "Fase 2", when: "08/ago → CRP", tag: "transição" },
+  { n: "Fase 3", when: "CRP ativo", tag: "serviço liberado" },
+];
+const KIND_COLORS = { STORY: "#3B82F6", FEED: "#FFFFFF", PRODUÇÃO: "#22C55E", DESCANSO: "#666666" };
+const EDITORIAL = {
+  1: { estacao: "Estação I", stops: [
+    { t: "6h45", d: "Story · bastidor de rotina", k: "STORY" },
+    { t: "19h", d: "Feed · carrossel educativo", k: "FEED" },
+    { t: "21h30", d: "Produção · revisar semana + aprovar próximo carrossel", k: "PRODUÇÃO" },
+  ]},
+  2: { estacao: "Estação II", stops: [
+    { t: "6h45", d: "Story · enquete ou caixa de perguntas", k: "STORY" },
+    { t: "21h30", d: "Produção · roteiro do próximo carrossel", k: "PRODUÇÃO" },
+  ]},
+  3: { estacao: "Estação III", stops: [
+    { t: "6h45", d: "Story · dica rápida", k: "STORY" },
+    { t: "19h", d: "Reel · rotina/vida ou tema", k: "FEED" },
+    { t: "21h30", d: "Produção · gerar imagens do carrossel", k: "PRODUÇÃO" },
+  ]},
+  4: { estacao: "Estação IV", stops: [
+    { t: "6h45", d: "Story · bastidor", k: "STORY" },
+    { t: "21h30", d: "Produção · legendas + agendar", k: "PRODUÇÃO" },
+  ]},
+  5: { estacao: "Estação V", stops: [
+    { t: "6h45", d: "Story · reflexão", k: "STORY" },
+    { t: "19h", d: "Feed · carrossel ou tema universal", k: "FEED" },
+    { t: "noite", d: "Leve · responder comentários", k: "PRODUÇÃO" },
+  ]},
+  6: { estacao: "Apeadeiro", stops: [
+    { t: "10h", d: "Story · pessoal leve", k: "STORY" },
+    { t: "—", d: "DESCANSO · sem produção", k: "DESCANSO" },
+  ]},
+  0: { estacao: "Estação VI", stops: [
+    { t: "9h", d: "Story · inspiração", k: "STORY" },
+    { t: "19h", d: "Feed · post pessoal (casal · rotina · treino)", k: "FEED" },
+    { t: "21h30", d: "Produção · planejar semana + agendar segunda", k: "PRODUÇÃO" },
+  ]},
+};
+const TOTAL_STOPS = Object.values(EDITORIAL).reduce((a, d) => a + d.stops.length, 0);
+const ORDER = [1, 2, 3, 4, 5, 6, 0];
+const DAY_FULL = { 1: "Segunda", 2: "Terça", 3: "Quarta", 4: "Quinta", 5: "Sexta", 6: "Sábado", 0: "Domingo" };
+// segunda-feira da semana da data (o itinerário zera toda segunda)
+const weekKeyOf = (d) => {
+  const m = new Date(d);
+  m.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return keyOf(m);
+};
+const stopId = (dow, i) => `${dow}-${i}`;
+const daysUntil = (target, from) => Math.ceil((target - new Date(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000);
+const defaultEditorial = () => ({ weeks: {}, carousels: [] });
+
+/* ------------------------------ jornada (RPG) ---------------------------- */
+const XP = { workout: 25, task: 10, stop: 10, goal: 15, entry: 5, fixed: 10, debt: 15 };
+const ATTR_COLORS = { Corpo: "#3B82F6", Mente: "#FFFFFF", Riqueza: "#22C55E", Disciplina: "#EF4444" };
+const lvlOf = (xp) => Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1;
+const lvlFloor = (lvl) => 100 * (lvl - 1) * (lvl - 1);
+const lvlNext = (lvl) => 100 * lvl * lvl;
+
+// Deriva TODO o jogo dos dados reais — retroativo por natureza e imune a farm de XP
+function computeGame(state) {
+  const attrs = { Corpo: 0, Mente: 0, Riqueza: 0, Disciplina: 0 };
+  const active = new Set();
+  let nWorkouts = 0, nTasks = 0, nStops = 0, nGoalHits = 0;
+
+  for (const [k, d] of Object.entries(state.days || {})) {
+    const t = (d.tasks || []).filter((x) => x.done).length;
+    if (t) { attrs.Disciplina += t * XP.task; nTasks += t; active.add(k); }
+    if (d.workout?.done) { attrs.Corpo += XP.workout; nWorkouts++; active.add(k); }
+    let hits = 0;
+    for (const g of state.goals || []) {
+      const v = d.goalLog?.[g.id] || 0;
+      if (g.target && v >= g.target) hits++;
+    }
+    if (hits) { attrs.Disciplina += hits * XP.goal; nGoalHits += hits; active.add(k); }
+  }
+  for (const [wk, w] of Object.entries(state.editorial?.weeks || {})) {
+    for (const [id, on] of Object.entries(w.done || {})) {
+      if (!on) continue;
+      attrs.Mente += XP.stop; nStops++;
+      const [dow] = id.split("-").map(Number);
+      const d = parseKey(wk); d.setDate(d.getDate() + ((dow + 6) % 7));
+      active.add(keyOf(d));
+    }
+  }
+  let debtPaid = 0;
+  for (const e of (state.finance?.entries || [])) {
+    attrs.Riqueza += e.debtId ? XP.debt : e.fixedId ? XP.fixed : XP.entry;
+    if (e.debtId) debtPaid++;
+    active.add(e.date);
+  }
+  const quitadas = (state.finance?.debts || []).filter((d) => d.total && (d.paid || 0) >= d.total).length;
+  const total = Object.values(attrs).reduce((a, b) => a + b, 0);
+  return { attrs, total, active, counts: { nWorkouts, nTasks, nStops, nGoalHits, quitadas, debtPaid } };
+}
+
+// streak: dias ativos seguidos; 1 escudo por semana com 4+ dias ativos cobre 1 falha
+function computeStreak(active) {
+  let streak = 0, shields = 0;
+  const d = new Date();
+  if (!active.has(keyOf(d))) d.setDate(d.getDate() - 1);
+  const usedShield = {};
+  for (let i = 0; i < 3650; i++) {
+    const k = keyOf(d);
+    if (active.has(k)) streak++;
+    else {
+      const wk = weekKeyOf(d);
+      let weekActive = 0;
+      const m = parseKey(wk);
+      for (let j = 0; j < 7; j++) { const dd = new Date(m); dd.setDate(m.getDate() + j); if (active.has(keyOf(dd))) weekActive++; }
+      if (!usedShield[wk] && weekActive >= 4 && streak > 0) { usedShield[wk] = true; shields++; }
+      else break;
+    }
+    d.setDate(d.getDate() - 1);
+  }
+  return { streak, shields };
+}
+
+const ACHIEVEMENTS = [
+  { id: "w10", test: (c) => c.nWorkouts >= 10, label: "10 treinos concluídos", icon: "💪" },
+  { id: "w25", test: (c) => c.nWorkouts >= 25, label: "25 treinos concluídos", icon: "🔥" },
+  { id: "w50", test: (c) => c.nWorkouts >= 50, label: "50 treinos concluídos", icon: "🏆" },
+  { id: "t25", test: (c) => c.nTasks >= 25, label: "25 tarefas feitas", icon: "✅" },
+  { id: "t100", test: (c) => c.nTasks >= 100, label: "100 tarefas feitas", icon: "⚡" },
+  { id: "s18", test: (c) => c.nStops >= 18, label: "1 semana editorial completa", icon: "📱" },
+  { id: "d1", test: (c) => c.quitadas >= 1, label: "1ª dívida quitada", icon: "🎉" },
+  { id: "g20", test: (c) => c.nGoalHits >= 20, label: "20 metas diárias batidas", icon: "🎯" },
+  { id: "k7", test: (c, s) => s >= 7, label: "7 dias de streak", icon: "🗓️" },
+  { id: "k30", test: (c, s) => s >= 30, label: "30 dias de streak", icon: "👑" },
+];
+const CYCLE_PRESETS = [21, 45, 66, 90];
+
+/* ------------------------------- styles --------------------------------- */
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.rt-root {
+  --bg:#0A0A0A; --card:#111111; --card2:#161616; --line:#262626;
+  --tx:#FFFFFF; --mut:#A3A3A3; --dim:#666666;
+  --wk:#3B82F6; --tk:#FFFFFF; --gl:#22C55E; --link:#3B82F6;
+  font-family:'Inter',system-ui,sans-serif;
+  background:var(--bg); color:var(--tx);
+  min-height:100vh; max-width:520px; margin:0 auto; position:relative;
+  padding-bottom:78px;
+}
+.rt-num { font-family:'Barlow Condensed',sans-serif; font-variant-numeric:tabular-nums; }
+.rt-eyebrow { font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.13em; color:var(--mut); font-weight:600; font-size:13px; }
+
+/* header */
+.rt-head { position:sticky; top:0; z-index:20; background:rgba(14,17,22,.92); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); padding:14px 18px 12px; }
+.rt-datebar { display:flex; align-items:center; justify-content:space-between; }
+.rt-datemid { text-align:center; flex:1; }
+.rt-dow { font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.14em; font-size:13px; color:var(--wk); font-weight:600; }
+.rt-date { font-family:'Barlow Condensed',sans-serif; font-size:30px; font-weight:700; line-height:1; margin-top:1px; }
+.rt-nav { width:42px; height:42px; border-radius:12px; border:1px solid var(--line); background:var(--card); color:var(--tx); display:grid; place-items:center; cursor:pointer; }
+.rt-nav:active { background:var(--card2); }
+.rt-today-pill { display:inline-block; margin-top:6px; font-size:11px; color:var(--dim); font-weight:600; cursor:pointer; border:1px solid var(--line); padding:2px 10px; border-radius:20px; }
+
+/* content */
+.rt-main { padding:18px 16px 8px; }
+.rt-card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+.rt-secttl { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.rt-secttl h2 { font-family:'Barlow Condensed',sans-serif; font-size:17px; letter-spacing:.06em; text-transform:uppercase; margin:0; font-weight:600; }
+
+/* rings */
+.rt-rings { display:flex; justify-content:space-around; padding:6px 0 2px; }
+.rt-ring { text-align:center; }
+.rt-ring-lbl { font-size:11px; color:var(--mut); margin-top:6px; font-weight:600; letter-spacing:.04em; }
+.rt-ring-ctr { font-family:'Barlow Condensed',sans-serif; font-weight:700; }
+
+/* rows */
+.rt-row { display:flex; align-items:center; gap:12px; padding:11px 0; border-top:1px solid var(--line); }
+.rt-row:first-of-type { border-top:none; }
+.rt-check { width:24px; height:24px; border-radius:8px; border:2px solid var(--dim); display:grid; place-items:center; flex-shrink:0; cursor:pointer; background:transparent; }
+.rt-check.on { background:var(--gl); border-color:var(--gl); }
+.rt-row-tx { flex:1; font-size:15px; }
+.rt-row-tx.done { color:var(--dim); text-decoration:line-through; }
+.rt-iconbtn { background:none; border:none; color:var(--dim); cursor:pointer; padding:6px; display:grid; place-items:center; }
+.rt-iconbtn:active { color:var(--tx); }
+
+/* add input */
+.rt-add { display:flex; gap:8px; margin-top:10px; }
+.rt-input { flex:1; background:var(--card2); border:1px solid var(--line); color:var(--tx); border-radius:11px; padding:11px 13px; font-size:15px; font-family:inherit; outline:none; }
+.rt-input:focus { border-color:var(--link); }
+.rt-addbtn { width:44px; border-radius:11px; border:none; background:var(--tk); color:#111; display:grid; place-items:center; cursor:pointer; flex-shrink:0; }
+.rt-addbtn:active { filter:brightness(.9); }
+
+/* segmented */
+.rt-seg { display:flex; background:var(--card2); border-radius:11px; padding:3px; margin-bottom:12px; }
+.rt-seg button { flex:1; border:none; background:none; color:var(--mut); font-family:inherit; font-weight:600; font-size:13px; padding:8px; border-radius:8px; cursor:pointer; }
+.rt-seg button.on { background:var(--card); color:var(--tx); box-shadow:0 1px 3px rgba(0,0,0,.3); }
+
+/* empty */
+.rt-empty { text-align:center; color:var(--dim); font-size:14px; padding:18px 8px; }
+
+/* calendar */
+.rt-cal-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+.rt-cal-mo { font-family:'Barlow Condensed',sans-serif; font-size:22px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+.rt-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+.rt-gc-wd { text-align:center; font-size:11px; color:var(--dim); font-weight:600; padding-bottom:4px; text-transform:uppercase; }
+.rt-cell { aspect-ratio:1; border-radius:11px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; font-family:'Barlow Condensed',sans-serif; font-size:17px; font-weight:600; color:var(--tx); position:relative; background:transparent; border:1px solid transparent; }
+.rt-cell.other { color:var(--dim); }
+.rt-cell.sel { background:#fff; color:#000; }
+.rt-cell.today { border-color:var(--wk); }
+.rt-cell.today.sel { border-color:var(--wk); }
+.rt-dots { display:flex; gap:3px; position:absolute; bottom:6px; }
+.rt-dot { width:5px; height:5px; border-radius:50%; }
+
+/* events */
+.rt-ev { display:flex; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+.rt-ev:first-of-type { border-top:none; }
+.rt-ev-time { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:18px; color:var(--wk); min-width:52px; }
+.rt-ev-title { font-size:15px; font-weight:500; }
+.rt-ev-note { font-size:13px; color:var(--mut); margin-top:2px; }
+
+/* workout */
+.rt-ex { background:var(--card2); border:1px solid var(--line); border-radius:13px; padding:13px; margin-bottom:11px; }
+.rt-ex-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:9px; }
+.rt-ex-name { font-weight:600; font-size:15px; }
+.rt-set { display:flex; align-items:center; gap:8px; padding:7px 0; }
+.rt-set-n { font-family:'Barlow Condensed',sans-serif; color:var(--dim); font-size:15px; width:26px; font-weight:600; }
+.rt-set-in { width:100%; background:var(--bg); border:1px solid var(--line); color:var(--tx); border-radius:9px; padding:8px; font-size:14px; text-align:center; font-family:'Barlow Condensed',sans-serif; font-weight:600; outline:none; }
+.rt-set-in:focus { border-color:var(--link); }
+.rt-set-lbl { font-size:10px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; text-align:center; margin-bottom:3px; font-weight:600; }
+.rt-miniadd { color:var(--link); font-size:13px; font-weight:600; background:none; border:none; cursor:pointer; padding:6px 0; display:flex; align-items:center; gap:5px; }
+
+/* big button */
+.rt-bigbtn { width:100%; border:none; border-radius:14px; padding:15px; font-family:inherit; font-weight:700; font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:9px; }
+.rt-bigbtn.wk { background:var(--wk); color:#fff; }
+.rt-bigbtn.done { background:var(--card2); color:var(--gl); border:1px solid var(--gl); }
+
+/* timer */
+.rt-timer { text-align:center; }
+.rt-timer-clock { font-family:'Barlow Condensed',sans-serif; font-size:56px; font-weight:700; line-height:1; letter-spacing:.02em; }
+.rt-timer-ctrls { display:flex; justify-content:center; gap:10px; margin-top:12px; }
+.rt-tbtn { border:1px solid var(--line); background:var(--card2); color:var(--tx); border-radius:11px; padding:11px 15px; font-family:inherit; font-weight:600; font-size:14px; cursor:pointer; display:flex; align-items:center; gap:6px; }
+.rt-presets { display:flex; gap:8px; justify-content:center; margin-top:10px; }
+.rt-preset { border:1px solid var(--line); background:none; color:var(--mut); border-radius:9px; padding:6px 12px; font-family:'Barlow Condensed',sans-serif; font-weight:600; font-size:15px; cursor:pointer; }
+
+/* goals */
+.rt-goal { background:var(--card2); border:1px solid var(--line); border-radius:13px; padding:14px; margin-bottom:11px; }
+.rt-goal-top { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:9px; }
+.rt-goal-name { font-weight:600; font-size:15px; }
+.rt-goal-val { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:20px; }
+.rt-bar { height:9px; border-radius:6px; background:var(--bg); overflow:hidden; }
+.rt-bar-fill { height:100%; border-radius:6px; transition:width .3s; }
+.rt-goal-log { display:flex; gap:8px; margin-top:11px; align-items:center; }
+
+/* chart */
+.rt-chart-wrap { height:180px; margin-top:6px; margin-left:-8px; }
+
+/* plano do dia */
+.rt-plan { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--card2); border:1px solid var(--line); border-radius:13px; padding:12px 13px; margin-bottom:12px; }
+.rt-plan-foco { font-weight:600; font-size:14px; margin-top:2px; }
+.rt-plan-btn { border:none; border-radius:10px; background:var(--wk); color:#fff; font-family:inherit; font-weight:700; font-size:13px; padding:10px 13px; display:flex; align-items:center; gap:6px; cursor:pointer; flex-shrink:0; }
+.rt-ex-hint { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mut); margin:-3px 0 8px; }
+.rt-ex-meta { color:var(--wk); font-weight:600; font-family:'Barlow Condensed',sans-serif; letter-spacing:.04em; font-size:13px; }
+
+/* finanças */
+.rt-fin-sum { display:flex; justify-content:space-between; gap:8px; }
+.rt-fin-lbl { font-size:11px; color:var(--mut); font-weight:600; letter-spacing:.05em; text-transform:uppercase; }
+.rt-fin-val { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:21px; margin-top:2px; }
+.rt-fin-feedback { font-size:13px; font-weight:600; margin-top:9px; }
+.rt-fin-parcela { font-size:12px; color:var(--dim); margin-top:1px; }
+.rt-fin-fixval { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:16px; }
+.rt-fin-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+
+.rt-pay-btn { border:none; border-radius:10px; background:#EF4444; color:#fff; font-family:inherit; font-weight:700; font-size:13px; padding:11px 14px; cursor:pointer; flex-shrink:0; }
+
+/* almanaque editorial */
+.rt-alm { text-align:center; background:linear-gradient(180deg,#141414,#111111); }
+.rt-alm-eyebrow { font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.16em; font-size:10px; color:var(--dim); font-weight:600; }
+.rt-alm-ttl { font-family:'Barlow Condensed',sans-serif; font-size:27px; font-weight:700; letter-spacing:.02em; margin-top:3px; }
+.rt-alm-sub { font-size:12px; color:var(--mut); font-style:italic; margin-top:2px; }
+.rt-alm-count { display:inline-flex; align-items:center; gap:5px; margin-top:11px; font-size:12px; font-weight:600; color:#FFFFFF; border:1px solid #262626; background:rgba(255,255,255,.05); padding:5px 12px; border-radius:20px; }
+.rt-alm-rule { font-size:12px; color:var(--mut); line-height:1.5; margin-top:11px; border-left:2px solid var(--line); padding-left:10px; }
+.rt-phases { display:flex; gap:7px; }
+.rt-phase { flex:1; background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:9px 7px; text-align:center; opacity:.5; }
+.rt-phase.on { opacity:1; border-color:#FFFFFF; background:rgba(250,204,21,.08); }
+.rt-phase-n { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:14px; }
+.rt-phase-w { font-size:10px; color:var(--mut); margin-top:1px; }
+.rt-ed-prog { display:flex; justify-content:space-between; align-items:baseline; font-family:'Barlow Condensed',sans-serif; font-weight:600; font-size:16px; margin-bottom:7px; }
+.rt-ed-week { color:var(--dim); font-size:13px; }
+.rt-ed-day.hoje { border-color:var(--wk); box-shadow:0 0 0 1px rgba(249,115,22,.25); }
+.rt-ed-head { display:flex; justify-content:space-between; align-items:baseline; padding-bottom:9px; border-bottom:1px dashed var(--line); margin-bottom:3px; }
+.rt-ed-dow { font-family:'Barlow Condensed',sans-serif; font-size:19px; font-weight:700; letter-spacing:.03em; }
+.rt-ed-est { font-size:11px; color:var(--mut); font-style:italic; margin-left:7px; }
+.rt-ed-hoje { font-family:'Barlow Condensed',sans-serif; font-size:11px; color:var(--wk); letter-spacing:.14em; margin-left:7px; font-weight:700; }
+.rt-ed-frac { font-family:'Barlow Condensed',sans-serif; color:var(--dim); font-size:14px; font-weight:600; }
+.rt-ed-time { font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px; color:var(--dim); min-width:38px; letter-spacing:.03em; }
+.rt-ed-kind { font-family:'Barlow Condensed',sans-serif; font-size:9px; letter-spacing:.14em; font-weight:700; flex-shrink:0; }
+.rt-gold { text-align:center; border-color:#262626; }
+.rt-gold-ttl { font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.16em; font-size:12px; font-weight:700; color:#FFFFFF; }
+.rt-gold-sub { font-size:12px; color:var(--mut); font-style:italic; margin-top:5px; }
+.rt-gold-quote { font-size:11px; color:var(--dim); font-style:italic; margin-top:11px; line-height:1.5; }
+
+/* jornada */
+.rt-j-strip { display:flex; align-items:center; gap:14px; }
+.rt-j-lvl, .rt-j-streak { text-align:center; flex-shrink:0; }
+.rt-j-lvln { font-size:30px; font-weight:700; line-height:1; display:flex; align-items:center; justify-content:center; }
+.rt-j-lbl { font-size:10px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.07em; margin-top:3px; }
+.rt-j-mid { flex:1; }
+.rt-j-xpbar { height:9px; border-radius:6px; background:var(--bg); overflow:hidden; }
+.rt-j-xpfill { height:100%; border-radius:6px; background:#3B82F6; transition:width .4s; }
+.rt-j-xptx { font-size:11px; color:var(--mut); margin-top:6px; font-weight:600; }
+.rt-j-attrs { margin-top:4px; }
+.rt-j-attr { display:flex; align-items:center; gap:9px; padding:7px 0; border-top:1px solid var(--line); font-size:14px; }
+.rt-j-attr:first-child { border-top:none; }
+.rt-j-attr-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+.rt-j-attr-n { flex:1; font-weight:600; }
+.rt-j-attr-l { font-weight:700; font-size:15px; }
+.rt-j-attr-xp { color:var(--dim); font-size:12px; min-width:58px; text-align:right; }
+.rt-j-achs { display:flex; flex-direction:column; gap:7px; }
+.rt-j-ach { display:flex; align-items:center; gap:10px; font-size:13px; color:var(--dim); background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:9px 11px; opacity:.45; }
+.rt-j-ach.on { opacity:1; color:var(--tx); border-color:#22C55E; }
+.rt-j-ach-ic { font-size:16px; }
+
+/* tabs */
+.rt-tabs { position:fixed; bottom:0; left:0; right:0; max-width:520px; margin:0 auto; background:rgba(20,24,31,.96); backdrop-filter:blur(12px); border-top:1px solid var(--line); display:flex; padding:8px 6px 12px; z-index:30; }
+.rt-tab { flex:1; background:none; border:none; color:var(--dim); display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; padding:4px 1px; font-size:9px; font-weight:600; letter-spacing:0; white-space:nowrap; }
+.rt-tab.on { color:var(--tx); }
+.rt-tab.on svg { color:var(--wk); }
+
+/* modal */
+.rt-modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+.rt-modal { background:var(--card); border:1px solid var(--line); border-radius:20px 20px 0 0; width:100%; max-width:520px; padding:20px 18px 30px; }
+.rt-modal-ttl { font-family:'Barlow Condensed',sans-serif; font-size:20px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; margin:0 0 14px; display:flex; justify-content:space-between; align-items:center; }
+.rt-field { margin-bottom:12px; }
+.rt-field label { display:block; font-size:12px; color:var(--mut); margin-bottom:5px; font-weight:600; }
+.rt-modal-btn { width:100%; border:none; border-radius:12px; padding:14px; font-family:inherit; font-weight:700; font-size:15px; background:var(--wk); color:#fff; cursor:pointer; margin-top:6px; }
+.rt-colorrow { display:flex; gap:10px; }
+.rt-swatch { width:34px; height:34px; border-radius:9px; cursor:pointer; border:2px solid transparent; }
+.rt-swatch.on { border-color:#fff; }
+`;
+
+/* ------------------------------ ring comp -------------------------------- */
+function Ring({ value, color, size = 78, stroke = 8 }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const off = c * (1 - Math.min(1, value));
+  return (
+    <svg width={size} height={size}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#262626" strokeWidth={stroke} />
+      <circle
+        cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke}
+        strokeDasharray={c} strokeDashoffset={off} strokeLinecap="round"
+        transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        style={{ transition: "stroke-dashoffset .5s ease" }}
+      />
+      <text x="50%" y="50%" textAnchor="middle" dy="0.35em"
+        className="rt-ring-ctr" fill="#FFFFFF" fontSize={size * 0.28}>
+        {Math.round(value * 100)}
+      </text>
+    </svg>
+  );
+}
+
+/* ------------------------------- modal ----------------------------------- */
+function Modal({ title, onClose, children }) {
+  return (
+    <div className="rt-modal-bg" onClick={onClose}>
+      <div className="rt-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="rt-modal-ttl">
+          {title}
+          <button className="rt-iconbtn" onClick={onClose}><X size={20} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/* ================================ APP ==================================== */
+function App() {
+  const [state, setState] = useState(null);
+  const [tab, setTab] = useState("today");
+  const [sel, setSel] = useState(new Date());
+  const saveT = useRef(null);
+
+  // load once
+  useEffect(() => {
+    (async () => {
+      const s = await store.get();
+      const base = s || { days: {}, generalTasks: [], goals: [] };
+      if (!base.finance) base.finance = defaultFinance();
+      if (!base.finance.planned) base.finance.planned = [];
+      if (!base.finance.debts) base.finance.debts = [];
+      if (!base.editorial) base.editorial = defaultEditorial();
+      if (!base.game) base.game = {};
+      setState(base);
+    })();
+  }, []);
+
+  // debounced save
+  useEffect(() => {
+    if (!state) return;
+    clearTimeout(saveT.current);
+    saveT.current = setTimeout(() => store.set(state), 400);
+  }, [state]);
+
+  const game = useMemo(() => {
+    if (!state) return { attrs: { Corpo: 0, Mente: 0, Riqueza: 0, Disciplina: 0 }, total: 0, active: new Set(), counts: {}, streak: 0, shields: 0 };
+    const g = computeGame(state);
+    const s = computeStreak(g.active);
+    return { ...g, ...s };
+  }, [state]);
+
+  if (!state) {
+    return (
+      <div className="rt-root" style={{ display: "grid", placeItems: "center", height: "100vh" }}>
+        <style>{CSS}</style>
+        <div className="rt-eyebrow">carregando…</div>
+      </div>
+    );
+  }
+
+  const dk = keyOf(sel);
+  const day = state.days[dk] || emptyDay();
+
+  const setDay = (patch) =>
+    setState((s) => ({
+      ...s,
+      days: { ...s.days, [dk]: { ...emptyDay(), ...s.days[dk], ...patch } },
+    }));
+
+  const shiftDay = (n) => {
+    const d = new Date(sel);
+    d.setDate(d.getDate() + n);
+    setSel(d);
+  };
+
+  /* --- progress for rings --- */
+  const tasksProg = day.tasks.length ? day.tasks.filter((t) => t.done).length / day.tasks.length : 0;
+  const workoutProg = day.workout.done ? 1 : (day.workout.exercises.length ? 0.4 : 0);
+  const goalsProg = (() => {
+    if (!state.goals.length) return 0;
+    const vals = state.goals.map((g) => {
+      const v = day.goalLog[g.id] || 0;
+      return g.target ? Math.min(1, v / g.target) : 0;
+    });
+    return vals.reduce((a, b) => a + b, 0) / vals.length;
+  })();
+
+
+  return (
+    <div className="rt-root">
+      <style>{CSS}</style>
+
+      {/* header */}
+      <div className="rt-head">
+        <div className="rt-datebar">
+          <button className="rt-nav" onClick={() => shiftDay(-1)} aria-label="Dia anterior"><ChevronLeft size={22} /></button>
+          <div className="rt-datemid">
+            <div className="rt-dow">{WD[sel.getDay()]}</div>
+            <div className="rt-date">{sel.getDate()} {MO[sel.getMonth()]}</div>
+            {!sameDay(sel, new Date()) && (
+              <span className="rt-today-pill" onClick={() => setSel(new Date())}>voltar pra hoje</span>
+            )}
+          </div>
+          <button className="rt-nav" onClick={() => shiftDay(1)} aria-label="Próximo dia"><ChevronRight size={22} /></button>
+        </div>
+      </div>
+
+      <div className="rt-main">
+        {tab === "today" && (
+          <TodayView state={state} setState={setState} day={day} setDay={setDay}
+            rings={{ tasksProg, workoutProg, goalsProg }} dk={dk} setTab={setTab} sel={sel} game={game} />
+        )}
+        {tab === "editorial" && (
+          <EditorialView state={state} setState={setState} sel={sel} />
+        )}
+        {tab === "agenda" && (
+          <AgendaView state={state} setState={setState} sel={sel} setSel={setSel} day={day} setDay={setDay} />
+        )}
+        {tab === "workout" && (
+          <WorkoutView day={day} setDay={setDay} sel={sel} />
+        )}
+        {tab === "money" && (
+          <FinanceView state={state} setState={setState} dk={dk} />
+        )}
+        {tab === "progress" && (
+          <ProgressView state={state} setState={setState} day={day} setDay={setDay} dk={dk} game={game} />
+        )}
+      </div>
+
+      {/* tabs */}
+      <div className="rt-tabs">
+        {[
+          ["today", "Hoje", ListChecks],
+          ["agenda", "Agenda", Calendar],
+          ["workout", "Treino", Dumbbell],
+          ["editorial", "Conteúdo", Newspaper],
+          ["money", "Finanças", Wallet],
+          ["progress", "Metas", Target],
+        ].map(([id, lbl, Ico]) => (
+          <button key={id} className={`rt-tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>
+            <Ico size={20} />
+            {lbl}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------- TODAY ----------------------------------- */
+function TodayView({ state, setState, day, setDay, rings, dk, setTab, sel, game }) {
+  const [mode, setMode] = useState("day"); // day | general
+  const [txt, setTxt] = useState("");
+
+  const wk = weekKeyOf(sel);
+  const edDone = state.editorial?.weeks?.[wk]?.done || {};
+  const todayStops = EDITORIAL[sel.getDay()];
+  const toggleStop = (id) => setState((s) => {
+    const ed = s.editorial || defaultEditorial();
+    const week = ed.weeks[wk] || { done: {} };
+    return { ...s, editorial: { ...ed, weeks: { ...ed.weeks, [wk]: { done: { ...week.done, [id]: !week.done[id] } } } } };
+  });
+
+  const addDayTask = () => {
+    if (!txt.trim()) return;
+    setDay({ tasks: [...day.tasks, { id: uid(), text: txt.trim(), done: false }] });
+    setTxt("");
+  };
+  const toggleDayTask = (id) =>
+    setDay({ tasks: day.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) });
+  const delDayTask = (id) => setDay({ tasks: day.tasks.filter((t) => t.id !== id) });
+
+  const addGen = () => {
+    if (!txt.trim()) return;
+    setState((s) => ({ ...s, generalTasks: [...s.generalTasks, { id: uid(), text: txt.trim(), done: false }] }));
+    setTxt("");
+  };
+  const toggleGen = (id) =>
+    setState((s) => ({ ...s, generalTasks: s.generalTasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) }));
+  const delGen = (id) =>
+    setState((s) => ({ ...s, generalTasks: s.generalTasks.filter((t) => t.id !== id) }));
+  const pushToDay = (t) => {
+    setDay({ tasks: [...day.tasks, { id: uid(), text: t.text, done: false }] });
+    setState((s) => ({ ...s, generalTasks: s.generalTasks.filter((x) => x.id !== t.id) }));
+  };
+
+  return (
+    <>
+      {/* jornada */}
+      <div className="rt-card rt-j-strip">
+        <div className="rt-j-lvl">
+          <div className="rt-j-lvln rt-num">{lvlOf(game.total)}</div>
+          <div className="rt-j-lbl">Nível</div>
+        </div>
+        <div className="rt-j-mid">
+          <div className="rt-j-xpbar">
+            <div className="rt-j-xpfill" style={{ width: `${Math.min(100, ((game.total - lvlFloor(lvlOf(game.total))) / (lvlNext(lvlOf(game.total)) - lvlFloor(lvlOf(game.total)))) * 100)}%` }} />
+          </div>
+          <div className="rt-j-xptx">{game.total} XP · {lvlNext(lvlOf(game.total)) - game.total} pro próximo nível</div>
+        </div>
+        <div className="rt-j-streak">
+          <div className="rt-j-lvln rt-num" style={{ color: game.streak > 0 ? "#EF4444" : "var(--dim)" }}>{game.streak}<Flame size={17} style={{ marginLeft: 1 }} /></div>
+          <div className="rt-j-lbl">{game.shields > 0 ? `${game.shields} escudo${game.shields > 1 ? "s" : ""} usado${game.shields > 1 ? "s" : ""}` : "streak"}</div>
+        </div>
+      </div>
+
+      {/* rings */}
+      <div className="rt-card">
+        <div className="rt-rings">
+          <div className="rt-ring">
+            <Ring value={rings.workoutProg} color={RING.workout} />
+            <div className="rt-ring-lbl">Treino</div>
+          </div>
+          <div className="rt-ring">
+            <Ring value={rings.tasksProg} color={RING.tasks} />
+            <div className="rt-ring-lbl">Tarefas</div>
+          </div>
+          <div className="rt-ring">
+            <Ring value={rings.goalsProg} color={RING.goals} />
+            <div className="rt-ring-lbl">Metas</div>
+          </div>
+        </div>
+      </div>
+
+      {/* tasks */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <ListChecks size={18} color={RING.tasks} />
+          <h2>Tarefas</h2>
+        </div>
+        <div className="rt-seg">
+          <button className={mode === "day" ? "on" : ""} onClick={() => setMode("day")}>Do dia</button>
+          <button className={mode === "general" ? "on" : ""} onClick={() => setMode("general")}>Gerais</button>
+        </div>
+
+        {mode === "day" ? (
+          <>
+            {day.tasks.length === 0 && <div className="rt-empty">Nada pra hoje ainda. Adiciona abaixo.</div>}
+            {day.tasks.map((t) => (
+              <div className="rt-row" key={t.id}>
+                <button className={`rt-check ${t.done ? "on" : ""}`} onClick={() => toggleDayTask(t.id)}>
+                  {t.done && <Check size={15} color="#111" strokeWidth={3} />}
+                </button>
+                <span className={`rt-row-tx ${t.done ? "done" : ""}`}>{t.text}</span>
+                <button className="rt-iconbtn" onClick={() => delDayTask(t.id)}><Trash2 size={17} /></button>
+              </div>
+            ))}
+            <div className="rt-add">
+              <input className="rt-input" placeholder="Nova tarefa do dia" value={txt}
+                onChange={(e) => setTxt(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addDayTask()} />
+              <button className="rt-addbtn" onClick={addDayTask}><Plus size={20} color="#111" /></button>
+            </div>
+          </>
+        ) : (
+          <>
+            {state.generalTasks.length === 0 && <div className="rt-empty">Sem tarefas gerais. São coisas sem data marcada.</div>}
+            {state.generalTasks.map((t) => (
+              <div className="rt-row" key={t.id}>
+                <button className={`rt-check ${t.done ? "on" : ""}`} onClick={() => toggleGen(t.id)}>
+                  {t.done && <Check size={15} color="#111" strokeWidth={3} />}
+                </button>
+                <span className={`rt-row-tx ${t.done ? "done" : ""}`}>{t.text}</span>
+                <button className="rt-iconbtn" onClick={() => pushToDay(t)} title="Puxar pro dia"><ArrowRight size={17} color={RING.workout} /></button>
+                <button className="rt-iconbtn" onClick={() => delGen(t.id)}><Trash2 size={17} /></button>
+              </div>
+            ))}
+            <div className="rt-add">
+              <input className="rt-input" placeholder="Nova tarefa geral" value={txt}
+                onChange={(e) => setTxt(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addGen()} />
+              <button className="rt-addbtn" onClick={addGen}><Plus size={20} color="#111" /></button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* conteúdo de hoje */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Newspaper size={18} color="#3B82F6" />
+          <h2>Conteúdo · {todayStops.estacao}</h2>
+        </div>
+        {todayStops.stops.map((s, i) => {
+          const id = stopId(sel.getDay(), i);
+          const on = !!edDone[id];
+          return (
+            <div className="rt-row" key={id}>
+              <button className={`rt-check ${on ? "on" : ""}`} onClick={() => toggleStop(id)}>
+                {on && <Check size={15} color="#111" strokeWidth={3} />}
+              </button>
+              <span className="rt-ed-time">{s.t}</span>
+              <span className={`rt-row-tx ${on ? "done" : ""}`} style={{ fontSize: 14 }}>{s.d}</span>
+              <span className="rt-ed-kind" style={{ color: KIND_COLORS[s.k] }}>{s.k}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* events preview */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Calendar size={18} color={RING.workout} />
+          <h2>Eventos de hoje</h2>
+        </div>
+        {day.events.length === 0 ? (
+          <div className="rt-empty">Nenhum evento. Marque na aba Agenda.</div>
+        ) : (
+          [...day.events].sort((a, b) => (a.time || "").localeCompare(b.time || "")).map((e) => (
+            <div className="rt-ev" key={e.id}>
+              <div className="rt-ev-time">{e.time || "—"}</div>
+              <div>
+                <div className="rt-ev-title">{e.title}</div>
+                {e.note && <div className="rt-ev-note">{e.note}</div>}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* workout shortcut */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Dumbbell size={18} color={RING.workout} />
+          <h2>Treino</h2>
+        </div>
+        {day.workout.done ? (
+          <div className="rt-bigbtn done"><Check size={18} /> Treino concluído</div>
+        ) : (
+          <button className="rt-bigbtn wk" onClick={() => setTab("workout")}>
+            <Flame size={18} /> {day.workout.exercises.length ? "Continuar treino" : "Montar treino de hoje"}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------- AGENDA ---------------------------------- */
+function AgendaView({ state, setState, sel, setSel, day, setDay }) {
+  const [view, setView] = useState(new Date(sel.getFullYear(), sel.getMonth(), 1));
+  const [modal, setModal] = useState(false);
+  const [f, setF] = useState({ time: "", title: "", note: "" });
+
+  const year = view.getFullYear(), month = view.getMonth();
+  const first = new Date(year, month, 1);
+  const startPad = first.getDay();
+  const daysIn = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startPad; i++) {
+    const d = new Date(year, month, i - startPad + 1);
+    cells.push({ d, other: true });
+  }
+  for (let i = 1; i <= daysIn; i++) cells.push({ d: new Date(year, month, i), other: false });
+  while (cells.length % 7 !== 0) {
+    const last = cells[cells.length - 1].d;
+    const d = new Date(last); d.setDate(last.getDate() + 1);
+    cells.push({ d, other: true });
+  }
+
+  const evCount = (d) => (state.days[keyOf(d)]?.events?.length) || 0;
+  const hasWorkout = (d) => state.days[keyOf(d)]?.workout?.done;
+
+  const addEvent = () => {
+    if (!f.title.trim()) return;
+    setDay({ events: [...day.events, { id: uid(), ...f, title: f.title.trim() }] });
+    setF({ time: "", title: "", note: "" });
+    setModal(false);
+  };
+  const delEvent = (id) => setDay({ events: day.events.filter((e) => e.id !== id) });
+
+  return (
+    <>
+      <div className="rt-card">
+        <div className="rt-cal-head">
+          <button className="rt-nav" onClick={() => setView(new Date(year, month - 1, 1))}><ChevronLeft size={22} /></button>
+          <div className="rt-cal-mo">{MOF[month]} {year}</div>
+          <button className="rt-nav" onClick={() => setView(new Date(year, month + 1, 1))}><ChevronRight size={22} /></button>
+        </div>
+        <div className="rt-grid">
+          {WD.map((w) => <div key={w} className="rt-gc-wd">{w}</div>)}
+          {cells.map(({ d, other }, i) => {
+            const isSel = sameDay(d, sel);
+            const isToday = sameDay(d, new Date());
+            const n = evCount(d);
+            return (
+              <button key={i} className={`rt-cell ${other ? "other" : ""} ${isSel ? "sel" : ""} ${isToday ? "today" : ""}`}
+                onClick={() => setSel(new Date(d))}>
+                {d.getDate()}
+                <div className="rt-dots">
+                  {n > 0 && <span className="rt-dot" style={{ background: isSel ? "#000" : RING.workout }} />}
+                  {hasWorkout(d) && <span className="rt-dot" style={{ background: isSel ? "#000" : RING.goals }} />}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Clock size={18} color={RING.workout} />
+          <h2>{sel.getDate()} {MO[sel.getMonth()]} — eventos</h2>
+        </div>
+        {day.events.length === 0 ? (
+          <div className="rt-empty">Nenhum evento nesse dia.</div>
+        ) : (
+          [...day.events].sort((a, b) => (a.time || "").localeCompare(b.time || "")).map((e) => (
+            <div className="rt-ev" key={e.id}>
+              <div className="rt-ev-time">{e.time || "—"}</div>
+              <div style={{ flex: 1 }}>
+                <div className="rt-ev-title">{e.title}</div>
+                {e.note && <div className="rt-ev-note">{e.note}</div>}
+              </div>
+              <button className="rt-iconbtn" onClick={() => delEvent(e.id)}><Trash2 size={17} /></button>
+            </div>
+          ))
+        )}
+        <button className="rt-bigbtn wk" style={{ marginTop: 12 }} onClick={() => setModal(true)}>
+          <Plus size={18} /> Adicionar evento
+        </button>
+      </div>
+
+      {modal && (
+        <Modal title="Novo evento" onClose={() => setModal(false)}>
+          <div className="rt-field">
+            <label>Título</label>
+            <input className="rt-input" style={{ width: "100%" }} value={f.title}
+              onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Ex.: Consulta, entrega, prova" autoFocus />
+          </div>
+          <div className="rt-field">
+            <label>Horário</label>
+            <input className="rt-input" style={{ width: "100%" }} type="time" value={f.time}
+              onChange={(e) => setF({ ...f, time: e.target.value })} />
+          </div>
+          <div className="rt-field">
+            <label>Nota (opcional)</label>
+            <input className="rt-input" style={{ width: "100%" }} value={f.note}
+              onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Detalhes" />
+          </div>
+          <button className="rt-modal-btn" onClick={addEvent}>Salvar evento</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------ WORKOUT ---------------------------------- */
+function WorkoutView({ day, setDay, sel }) {
+  const [name, setName] = useState("");
+  const w = day.workout;
+  const plan = PROGRAM[sel.getDay()];
+
+  const loadPlan = () => {
+    const exercises = plan.ex.map((e) => ({
+      id: uid(), name: e.n, meta: e.meta, hint: e.hint,
+      sets: Array.from({ length: e.s }, () => ({ reps: "", load: "" })),
+    }));
+    setDay({ workout: { ...w, exercises } });
+  };
+
+  const addEx = () => {
+    if (!name.trim()) return;
+    setDay({ workout: { ...w, exercises: [...w.exercises, { id: uid(), name: name.trim(), sets: [{ reps: "", load: "" }] }] } });
+    setName("");
+  };
+  const delEx = (id) => setDay({ workout: { ...w, exercises: w.exercises.filter((e) => e.id !== id) } });
+  const addSet = (id) =>
+    setDay({ workout: { ...w, exercises: w.exercises.map((e) => e.id === id ? { ...e, sets: [...e.sets, { reps: "", load: "" }] } : e) } });
+  const upd = (exId, i, field, val) =>
+    setDay({ workout: { ...w, exercises: w.exercises.map((e) => e.id === exId
+      ? { ...e, sets: e.sets.map((s, j) => j === i ? { ...s, [field]: val } : s) } : e) } });
+  const toggleDone = () => setDay({ workout: { ...w, done: !w.done } });
+
+  return (
+    <>
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Dumbbell size={18} color={RING.workout} />
+          <h2>Treino do dia</h2>
+        </div>
+
+        <div className="rt-plan">
+          <div>
+            <div className="rt-eyebrow">{WD[sel.getDay()]} · ciclo</div>
+            <div className="rt-plan-foco">{plan.foco}</div>
+          </div>
+          <button className="rt-plan-btn" onClick={loadPlan}>
+            <CalendarCheck size={16} /> Carregar
+          </button>
+        </div>
+
+        {w.exercises.length === 0 && <div className="rt-empty">Toque em "Carregar" pra puxar o treino do ciclo, ou adicione exercícios manualmente abaixo.</div>}
+
+        {w.exercises.map((ex) => (
+          <div className="rt-ex" key={ex.id}>
+            <div className="rt-ex-top">
+              <span className="rt-ex-name">{ex.name}</span>
+              <button className="rt-iconbtn" onClick={() => delEx(ex.id)}><Trash2 size={16} /></button>
+            </div>
+            {(ex.meta || ex.hint) && (
+              <div className="rt-ex-hint">
+                {ex.meta && <span className="rt-ex-meta">{ex.meta}</span>}
+                {ex.hint && <span>{ex.hint}</span>}
+              </div>
+            )}
+            <div className="rt-set">
+              <span className="rt-set-n"></span>
+              <div style={{ flex: 1 }}><div className="rt-set-lbl">Reps</div></div>
+              <div style={{ flex: 1 }}><div className="rt-set-lbl">Carga (kg)</div></div>
+            </div>
+            {ex.sets.map((s, i) => (
+              <div className="rt-set" key={i}>
+                <span className="rt-set-n">{i + 1}</span>
+                <input className="rt-set-in" inputMode="numeric" value={s.reps}
+                  onChange={(e) => upd(ex.id, i, "reps", e.target.value)} placeholder="—" />
+                <input className="rt-set-in" inputMode="decimal" value={s.load}
+                  onChange={(e) => upd(ex.id, i, "load", e.target.value)} placeholder="peso corp." />
+              </div>
+            ))}
+            <button className="rt-miniadd" onClick={() => addSet(ex.id)}><Plus size={15} /> Série</button>
+          </div>
+        ))}
+
+        <div className="rt-add">
+          <input className="rt-input" placeholder="Ex.: Flexão, Barra fixa, Corrida 5km" value={name}
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addEx()} />
+          <button className="rt-addbtn" style={{ background: RING.workout }} onClick={addEx}><Plus size={20} color="#111" /></button>
+        </div>
+      </div>
+
+      <div className="rt-card">
+        <button className={`rt-bigbtn ${w.done ? "done" : "wk"}`} onClick={toggleDone}>
+          {w.done ? <><Check size={18} /> Concluído — desmarcar</> : <><Flame size={18} /> Marcar treino como feito</>}
+        </button>
+      </div>
+
+      <RestTimer />
+    </>
+  );
+}
+
+function RestTimer() {
+  const [left, setLeft] = useState(90);
+  const [run, setRun] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (run) {
+      ref.current = setInterval(() => setLeft((l) => (l <= 1 ? (setRun(false), 0) : l - 1)), 1000);
+    }
+    return () => clearInterval(ref.current);
+  }, [run]);
+
+  const mm = pad(Math.floor(left / 60)), ss = pad(left % 60);
+  return (
+    <div className="rt-card rt-timer">
+      <div className="rt-secttl" style={{ justifyContent: "center" }}>
+        <Timer size={18} color={RING.tasks} />
+        <h2>Descanso</h2>
+      </div>
+      <div className="rt-timer-clock" style={{ color: left === 0 ? RING.goals : "#FFFFFF" }}>{mm}:{ss}</div>
+      <div className="rt-presets">
+        {[60, 90, 120, 180].map((p) => (
+          <button key={p} className="rt-preset" onClick={() => { setLeft(p); setRun(false); }}>{p}s</button>
+        ))}
+      </div>
+      <div className="rt-timer-ctrls">
+        <button className="rt-tbtn" onClick={() => setRun((r) => !r)}>
+          {run ? <><Pause size={16} /> Pausar</> : <><Play size={16} /> Iniciar</>}
+        </button>
+        <button className="rt-tbtn" onClick={() => { setRun(false); setLeft(90); }}><RotateCcw size={16} /> Zerar</button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------ PROGRESS --------------------------------- */
+function ProgressView({ state, setState, day, setDay, dk, game }) {
+  const [modal, setModal] = useState(false);
+  const [f, setF] = useState({ name: "", unit: "", target: "", color: RING.goals });
+
+  const addGoal = () => {
+    if (!f.name.trim() || !f.target) return;
+    setState((s) => ({ ...s, goals: [...s.goals, { id: uid(), name: f.name.trim(), unit: f.unit.trim(), target: Number(f.target), color: f.color }] }));
+    setF({ name: "", unit: "", target: "", color: RING.goals });
+    setModal(false);
+  };
+  const delGoal = (id) => setState((s) => ({ ...s, goals: s.goals.filter((g) => g.id !== id) }));
+  const logGoal = (id, val) => setDay({ goalLog: { ...day.goalLog, [id]: val } });
+
+  // last 14 days data
+  const chartData = useMemo(() => {
+    const arr = [];
+    const base = parseKey(dk);
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(base); d.setDate(base.getDate() - i);
+      const k = keyOf(d);
+      const dd = state.days[k];
+      const done = dd ? dd.tasks.filter((t) => t.done).length : 0;
+      const wk = dd?.workout?.done ? 1 : 0;
+      arr.push({ label: `${d.getDate()}`, tarefas: done, treino: wk });
+    }
+    return arr;
+  }, [state.days, dk]);
+
+  const totalWorkouts = chartData.reduce((a, b) => a + b.treino, 0);
+
+  return (
+    <>
+      <JourneyCard state={state} setState={setState} game={game} />
+
+      {/* goals */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Target size={18} color={RING.goals} />
+          <h2>Metas</h2>
+        </div>
+        {state.goals.length === 0 && <div className="rt-empty">Crie uma meta com alvo diário — o progresso é calculado do que você registra a cada dia.</div>}
+        {state.goals.map((g) => {
+          const v = day.goalLog[g.id] || 0;
+          const pct = g.target ? Math.min(1, v / g.target) : 0;
+          return (
+            <div className="rt-goal" key={g.id}>
+              <div className="rt-goal-top">
+                <span className="rt-goal-name">{g.name}</span>
+                <span className="rt-goal-val" style={{ color: g.color }}>{v}<span style={{ color: "var(--dim)", fontSize: 14 }}>/{g.target} {g.unit}</span></span>
+              </div>
+              <div className="rt-bar"><div className="rt-bar-fill" style={{ width: `${pct * 100}%`, background: g.color }} /></div>
+              <div className="rt-goal-log">
+                <input className="rt-input" inputMode="decimal" style={{ flex: 1 }} placeholder={`Valor de hoje (${g.unit || "un"})`}
+                  value={v || ""} onChange={(e) => logGoal(g.id, Number(e.target.value) || 0)} />
+                <button className="rt-iconbtn" onClick={() => delGoal(g.id)}><Trash2 size={17} /></button>
+              </div>
+            </div>
+          );
+        })}
+        <button className="rt-bigbtn wk" style={{ marginTop: 6, background: RING.goals }} onClick={() => setModal(true)}>
+          <Plus size={18} /> Nova meta
+        </button>
+      </div>
+
+      {/* chart: tarefas */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <TrendingUp size={18} color={RING.tasks} />
+          <h2>Tarefas concluídas — 14 dias</h2>
+        </div>
+        <div className="rt-chart-wrap">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+              <XAxis dataKey="label" stroke="#666666" fontSize={11} tickLine={false} axisLine={false} />
+              <YAxis stroke="#666666" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} width={22} />
+              <Tooltip contentStyle={{ background: "#161616", border: "1px solid #262626", borderRadius: 10, color: "#FFFFFF" }}
+                cursor={{ fill: "rgba(167,139,250,.1)" }} />
+              <Bar dataKey="tarefas" fill={RING.tasks} radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* chart: treinos */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Flame size={18} color={RING.workout} />
+          <h2>Treinos — 14 dias ({totalWorkouts})</h2>
+        </div>
+        <div className="rt-chart-wrap">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+              <XAxis dataKey="label" stroke="#666666" fontSize={11} tickLine={false} axisLine={false} />
+              <YAxis stroke="#666666" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} width={22} domain={[0, 1]} ticks={[0, 1]} />
+              <Tooltip contentStyle={{ background: "#161616", border: "1px solid #262626", borderRadius: 10, color: "#FFFFFF" }} />
+              <Line type="stepAfter" dataKey="treino" stroke={RING.workout} strokeWidth={2.5} dot={{ fill: RING.workout, r: 3 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      <BackupCard state={state} setState={setState} />
+
+      {modal && (
+        <Modal title="Nova meta" onClose={() => setModal(false)}>
+          <div className="rt-field">
+            <label>Nome</label>
+            <input className="rt-input" style={{ width: "100%" }} value={f.name} autoFocus
+              onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Ex.: Correr, Entregas, Água" />
+          </div>
+          <div className="rt-field">
+            <label>Alvo diário</label>
+            <input className="rt-input" style={{ width: "100%" }} inputMode="decimal" value={f.target}
+              onChange={(e) => setF({ ...f, target: e.target.value })} placeholder="Ex.: 5" />
+          </div>
+          <div className="rt-field">
+            <label>Unidade</label>
+            <input className="rt-input" style={{ width: "100%" }} value={f.unit}
+              onChange={(e) => setF({ ...f, unit: e.target.value })} placeholder="km, L, entregas…" />
+          </div>
+          <div className="rt-field">
+            <label>Cor</label>
+            <div className="rt-colorrow">
+              {["#22C55E", "#3B82F6", "#FFFFFF", "#EF4444"].map((c) => (
+                <div key={c} className={`rt-swatch ${f.color === c ? "on" : ""}`} style={{ background: c }} onClick={() => setF({ ...f, color: c })} />
+              ))}
+            </div>
+          </div>
+          <button className="rt-modal-btn" style={{ background: RING.goals }} onClick={addGoal}>Salvar meta</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------ FINANÇAS --------------------------------- */
+function FinanceView({ state, setState, dk }) {
+  const [msg, setMsg] = useState("");
+  const [feedback, setFeedback] = useState(null);
+  const [fixModal, setFixModal] = useState(false);
+  const [fx, setFx] = useState({ name: "", value: "", remaining: "" });
+  const [planModal, setPlanModal] = useState(false);
+  const [pl, setPl] = useState({ name: "", value: "", month: "" });
+  const [debtModal, setDebtModal] = useState(false);
+  const [db, setDb] = useState({ name: "", total: "", due: "" });
+  const [payVals, setPayVals] = useState({});
+  const fin = state.finance || defaultFinance();
+  const monthKey = dk.slice(0, 7);
+  const [my, mm] = monthKey.split("-").map(Number);
+
+  const setFin = (patch) => setState((s) => ({ ...s, finance: { ...fin, ...patch } }));
+
+  const send = () => {
+    if (!msg.trim()) return;
+    const parsed = parseChatMsg(msg);
+    if (!parsed) {
+      setFeedback({ err: true, text: "Não achei um valor na mensagem. Ex.: \"gastei 35 no mercado\" ou \"recebi 250 das entregas\"." });
+      return;
+    }
+    const entry = { id: uid(), date: dk, ...parsed };
+    setFin({ entries: [...fin.entries, entry] });
+    setFeedback({ err: false, text: `${parsed.type === "in" ? "Entrada" : "Saída"} de ${fmtR$(parsed.value)} · ${parsed.category}` });
+    setMsg("");
+  };
+
+  const delEntry = (id) => setFin({ entries: fin.entries.filter((e) => e.id !== id) });
+
+  const monthEntries = fin.entries.filter((e) => e.date.startsWith(monthKey));
+  const totalIn = monthEntries.filter((e) => e.type === "in").reduce((a, b) => a + b.value, 0);
+  const totalOut = monthEntries.filter((e) => e.type === "out").reduce((a, b) => a + b.value, 0);
+
+  const catTotals = {};
+  monthEntries.filter((e) => e.type === "out").forEach((e) => {
+    catTotals[e.category] = (catTotals[e.category] || 0) + e.value;
+  });
+  const maxCat = Math.max(1, ...Object.values(catTotals));
+
+  const activeFixed = fin.fixed.filter((f) => f.remaining === null || f.remaining > 0 || f.paid[monthKey]);
+  const totalFixed = activeFixed.reduce((a, f) => a + f.value, 0);
+
+  const addFixed = () => {
+    const value = parseMoney(String(fx.value).trim());
+    if (!fx.name.trim() || !value || value <= 0) return;
+    const remaining = fx.remaining ? Math.max(1, parseInt(fx.remaining, 10) || 0) : null;
+    setFin({ fixed: [...fin.fixed, { id: uid(), name: fx.name.trim(), value, remaining, paid: {} }] });
+    setFx({ name: "", value: "", remaining: "" });
+    setFixModal(false);
+  };
+  const delFixed = (id) => setFin({ fixed: fin.fixed.filter((f) => f.id !== id) });
+
+  const planned = fin.planned || [];
+  const addPlanned = () => {
+    const value = parseMoney(String(pl.value).trim());
+    if (!pl.name.trim() || !value || value <= 0) return;
+    setFin({ planned: [...planned, { id: uid(), name: pl.name.trim(), value, month: pl.month || null, done: false }] });
+    setPl({ name: "", value: "", month: "" });
+    setPlanModal(false);
+  };
+  const delPlanned = (id) => setFin({
+    planned: planned.filter((p) => p.id !== id),
+    entries: fin.entries.filter((e) => e.plannedId !== id),
+  });
+  const togglePlanned = (p) => {
+    if (!p.done) {
+      const guess = parseChatMsg(`${p.name} ${p.value}`);
+      const entry = { id: uid(), date: dk, type: "out", value: p.value, category: guess ? guess.category : "Outros", desc: `${p.name} (previsto)`, plannedId: p.id };
+      setFin({
+        entries: [...fin.entries, entry],
+        planned: planned.map((x) => x.id === p.id ? { ...x, done: true } : x),
+      });
+    } else {
+      setFin({
+        entries: fin.entries.filter((e) => e.plannedId !== p.id),
+        planned: planned.map((x) => x.id === p.id ? { ...x, done: false } : x),
+      });
+    }
+  };
+
+  const debts = fin.debts || [];
+  const addDebt = () => {
+    const total = parseMoney(String(db.total).trim());
+    if (!db.name.trim() || !total || total <= 0) return;
+    setFin({ debts: [...debts, { id: uid(), name: db.name.trim(), total, paid: 0, due: db.due || null }] });
+    setDb({ name: "", total: "", due: "" });
+    setDebtModal(false);
+  };
+  const delDebt = (id) => setFin({
+    debts: debts.filter((d) => d.id !== id),
+    entries: fin.entries.filter((e) => e.debtId !== id),
+  });
+  const payDebt = (d) => {
+    const v = parseMoney(String(payVals[d.id] || "").trim());
+    if (!v || v <= 0) return;
+    const entry = { id: uid(), date: dk, type: "out", value: v, category: "Dívidas", desc: `${d.name} (dívida)`, debtId: d.id };
+    setFin({
+      entries: [...fin.entries, entry],
+      debts: debts.map((x) => x.id === d.id ? { ...x, paid: Math.min(x.total, (x.paid || 0) + v) } : x),
+    });
+    setPayVals({ ...payVals, [d.id]: "" });
+  };
+  const totalDebt = debts.reduce((a, d) => a + Math.max(0, d.total - (d.paid || 0)), 0);
+
+  const payFixed = (f) => {    const paidNow = !!f.paid[monthKey];
+    if (!paidNow) {
+      const entry = { id: uid(), date: dk, type: "out", value: f.value, category: "Contas", desc: `${f.name} (fixo)`, fixedId: f.id };
+      setFin({
+        entries: [...fin.entries, entry],
+        fixed: fin.fixed.map((x) => x.id === f.id ? {
+          ...x, paid: { ...x.paid, [monthKey]: true },
+          remaining: x.remaining !== null ? Math.max(0, x.remaining - 1) : null,
+        } : x),
+      });
+    } else {
+      setFin({
+        entries: fin.entries.filter((e) => !(e.fixedId === f.id && e.date.startsWith(monthKey))),
+        fixed: fin.fixed.map((x) => x.id === f.id ? {
+          ...x, paid: { ...x.paid, [monthKey]: false },
+          remaining: x.remaining !== null ? x.remaining + 1 : null,
+        } : x),
+      });
+    }
+  };
+
+  return (
+    <>
+      {/* resumo do mês */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Wallet size={18} color="#FFFFFF" />
+          <h2>{MOF[mm - 1]} {my}</h2>
+        </div>
+        <div className="rt-fin-sum">
+          <div><div className="rt-fin-lbl">Entradas</div><div className="rt-fin-val" style={{ color: "#22C55E" }}>{fmtR$(totalIn)}</div></div>
+          <div><div className="rt-fin-lbl">Saídas</div><div className="rt-fin-val" style={{ color: "#EF4444" }}>{fmtR$(totalOut)}</div></div>
+          <div><div className="rt-fin-lbl">Saldo</div><div className="rt-fin-val" style={{ color: totalIn - totalOut >= 0 ? "#22C55E" : "#EF4444" }}>{fmtR$(totalIn - totalOut)}</div></div>
+        </div>
+      </div>
+
+      {/* chat */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Send size={18} color="#3B82F6" />
+          <h2>Registrar pelo chat</h2>
+        </div>
+        <div className="rt-empty" style={{ padding: "4px 0 10px", textAlign: "left" }}>
+          Escreva como falaria: "gastei 35 no mercado", "60 de gasolina", "recebi 280 das entregas". Eu entendo o valor e a categoria sozinho.
+        </div>
+        <div className="rt-add">
+          <input className="rt-input" placeholder='Ex.: gastei 35 no mercado' value={msg}
+            onChange={(e) => setMsg(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && send()} />
+          <button className="rt-addbtn" style={{ background: "#3B82F6" }} onClick={send}><Send size={18} color="#111" /></button>
+        </div>
+        {feedback && (
+          <div className="rt-fin-feedback" style={{ color: feedback.err ? "#EF4444" : "#22C55E" }}>
+            {feedback.err ? "✕ " : "✓ "}{feedback.text}
+          </div>
+        )}
+      </div>
+
+      {/* contas fixas */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Clock size={18} color="#FFFFFF" />
+          <h2>Contas fixas — {fmtR$(totalFixed)}/mês</h2>
+        </div>
+        {activeFixed.map((f) => {
+          const paid = !!f.paid[monthKey];
+          return (
+            <div className="rt-row" key={f.id}>
+              <button className={`rt-check ${paid ? "on" : ""}`} onClick={() => payFixed(f)}>
+                {paid && <Check size={15} color="#111" strokeWidth={3} />}
+              </button>
+              <div style={{ flex: 1 }}>
+                <span className={`rt-row-tx ${paid ? "done" : ""}`}>{f.name}</span>
+                {f.remaining !== null && (
+                  <div className="rt-fin-parcela">{f.remaining === 0 ? "quitado 🎉" : `faltam ${f.remaining} parcela${f.remaining > 1 ? "s" : ""}`}</div>
+                )}
+              </div>
+              <span className="rt-fin-fixval">{fmtR$(f.value)}</span>
+              <button className="rt-iconbtn" onClick={() => delFixed(f.id)}><Trash2 size={16} /></button>
+            </div>
+          );
+        })}
+        <button className="rt-bigbtn wk" style={{ marginTop: 12, background: "#FFFFFF" }} onClick={() => setFixModal(true)}>
+          <Plus size={18} /> Adicionar conta fixa
+        </button>
+        <div className="rt-empty" style={{ padding: "10px 0 0", fontSize: 12 }}>
+          Marcar como paga lança a saída no mês automaticamente (e desconta a parcela).
+        </div>
+      </div>
+
+      {/* dívidas */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Wallet size={18} color="#EF4444" />
+          <h2>Dívidas — {fmtR$(totalDebt)} em aberto</h2>
+        </div>
+        {debts.length === 0 && <div className="rt-empty">Cartões e boletos pendentes. Cada pagamento abate o saldo e já entra como saída do mês.</div>}
+        {debts.map((d) => {
+          const paid = d.paid || 0;
+          const rest = Math.max(0, d.total - paid);
+          const pct = d.total ? Math.min(1, paid / d.total) : 0;
+          const quit = rest <= 0;
+          let venc = null, atras = false;
+          if (d.due && !quit) {
+            const n = daysUntil(parseKey(d.due), new Date());
+            atras = n < 0;
+            venc = n < 0 ? `vencido há ${Math.abs(n)} dia${Math.abs(n) > 1 ? "s" : ""}`
+                 : n === 0 ? "vence hoje" : `vence em ${n} dia${n > 1 ? "s" : ""}`;
+          }
+          return (
+            <div className="rt-goal" key={d.id} style={quit ? { borderColor: "#22C55E" } : atras ? { borderColor: "#EF4444" } : undefined}>
+              <div className="rt-goal-top">
+                <div>
+                  <span className="rt-goal-name">{d.name}</span>
+                  {venc && <div className="rt-fin-parcela" style={atras ? { color: "#EF4444", fontWeight: 600 } : undefined}>{venc}</div>}
+                  {quit && <div className="rt-fin-parcela" style={{ color: "#22C55E", fontWeight: 600 }}>quitada 🎉</div>}
+                </div>
+                <span className="rt-goal-val" style={{ color: quit ? "#22C55E" : "#EF4444" }}>
+                  {fmtR$(rest)}<span style={{ color: "var(--dim)", fontSize: 13 }}> de {fmtR$(d.total)}</span>
+                </span>
+              </div>
+              <div className="rt-bar"><div className="rt-bar-fill" style={{ width: `${pct * 100}%`, background: quit ? "#22C55E" : "#EF4444" }} /></div>
+              <div className="rt-goal-log">
+                {!quit && (
+                  <>
+                    <input className="rt-input" inputMode="decimal" style={{ flex: 1 }} placeholder="Paguei quanto?"
+                      value={payVals[d.id] || ""} onChange={(e) => setPayVals({ ...payVals, [d.id]: e.target.value })}
+                      onKeyDown={(e) => e.key === "Enter" && payDebt(d)} />
+                    <button className="rt-pay-btn" onClick={() => payDebt(d)}>Abater</button>
+                  </>
+                )}
+                <button className="rt-iconbtn" onClick={() => delDebt(d.id)}><Trash2 size={17} /></button>
+              </div>
+            </div>
+          );
+        })}
+        <button className="rt-bigbtn wk" style={{ marginTop: 6, background: "#EF4444", color: "#fff" }} onClick={() => setDebtModal(true)}>
+          <Plus size={18} /> Adicionar dívida
+        </button>
+      </div>
+
+      {/* gastos previstos */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <CalendarCheck size={18} color="#FFFFFF" />
+          <h2>Gastos previstos — {fmtR$(planned.filter((p) => !p.done).reduce((a, b) => a + b.value, 0))} pendente</h2>
+        </div>
+        {planned.length === 0 && <div className="rt-empty">Despesas que você já sabe que vêm (pneu, presente, revisão…). Marcou como pago, vira saída no mês.</div>}
+        {planned.map((p) => (
+          <div className="rt-row" key={p.id}>
+            <button className={`rt-check ${p.done ? "on" : ""}`} onClick={() => togglePlanned(p)}>
+              {p.done && <Check size={15} color="#111" strokeWidth={3} />}
+            </button>
+            <div style={{ flex: 1 }}>
+              <span className={`rt-row-tx ${p.done ? "done" : ""}`}>{p.name}</span>
+              {p.month && <div className="rt-fin-parcela">previsto pra {MOF[Number(p.month.split("-")[1]) - 1]}{p.month.split("-")[0] !== String(my) ? ` ${p.month.split("-")[0]}` : ""}</div>}
+            </div>
+            <span className="rt-fin-fixval">{fmtR$(p.value)}</span>
+            <button className="rt-iconbtn" onClick={() => delPlanned(p.id)}><Trash2 size={16} /></button>
+          </div>
+        ))}
+        <button className="rt-bigbtn wk" style={{ marginTop: 12, background: "#FFFFFF" }} onClick={() => setPlanModal(true)}>
+          <Plus size={18} /> Adicionar gasto previsto
+        </button>
+      </div>
+
+      {/* categorias */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <TrendingUp size={18} color="#3B82F6" />
+          <h2>Gastos por categoria</h2>
+        </div>
+        {Object.keys(catTotals).length === 0 ? (
+          <div className="rt-empty">Sem gastos registrados nesse mês ainda.</div>
+        ) : (
+          Object.entries(catTotals).sort((a, b) => b[1] - a[1]).map(([cat, v]) => (
+            <div key={cat} style={{ marginBottom: 11 }}>
+              <div className="rt-goal-top" style={{ marginBottom: 5 }}>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>{cat}</span>
+                <span className="rt-goal-val" style={{ fontSize: 16, color: CAT_COLORS[cat] || "#A3A3A3" }}>{fmtR$(v)}</span>
+              </div>
+              <div className="rt-bar"><div className="rt-bar-fill" style={{ width: `${(v / maxCat) * 100}%`, background: CAT_COLORS[cat] || "#A3A3A3" }} /></div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* lançamentos do mês */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <ListChecks size={18} color="#A3A3A3" />
+          <h2>Lançamentos do mês</h2>
+        </div>
+        {monthEntries.length === 0 ? (
+          <div className="rt-empty">Nada lançado ainda. Use o chat acima.</div>
+        ) : (
+          [...monthEntries].reverse().map((e) => (
+            <div className="rt-row" key={e.id}>
+              <span className="rt-fin-dot" style={{ background: e.type === "in" ? "#22C55E" : (CAT_COLORS[e.category] || "#A3A3A3") }} />
+              <div style={{ flex: 1 }}>
+                <span className="rt-row-tx" style={{ fontSize: 14 }}>{e.desc}</span>
+                <div className="rt-fin-parcela">{parseKey(e.date).getDate()} {MO[parseKey(e.date).getMonth()]} · {e.category}</div>
+              </div>
+              <span className="rt-fin-fixval" style={{ color: e.type === "in" ? "#22C55E" : "#FFFFFF" }}>
+                {e.type === "in" ? "+" : "−"}{fmtR$(e.value)}
+              </span>
+              <button className="rt-iconbtn" onClick={() => delEntry(e.id)}><Trash2 size={16} /></button>
+            </div>
+          ))
+        )}
+      </div>
+
+      {fixModal && (
+        <Modal title="Nova conta fixa" onClose={() => setFixModal(false)}>
+          <div className="rt-field">
+            <label>Nome</label>
+            <input className="rt-input" style={{ width: "100%" }} value={fx.name} autoFocus
+              onChange={(e) => setFx({ ...fx, name: e.target.value })} placeholder="Ex.: Academia, Seguro da moto" />
+          </div>
+          <div className="rt-field">
+            <label>Valor mensal (R$)</label>
+            <input className="rt-input" style={{ width: "100%" }} inputMode="decimal" value={fx.value}
+              onChange={(e) => setFx({ ...fx, value: e.target.value })} placeholder="Ex.: 89,90" />
+          </div>
+          <div className="rt-field">
+            <label>Parcelas restantes (deixe vazio se for todo mês, sem fim)</label>
+            <input className="rt-input" style={{ width: "100%" }} inputMode="numeric" value={fx.remaining}
+              onChange={(e) => setFx({ ...fx, remaining: e.target.value })} placeholder="Ex.: 4" />
+          </div>
+          <button className="rt-modal-btn" style={{ background: "#FFFFFF" }} onClick={addFixed}>Salvar conta fixa</button>
+        </Modal>
+      )}
+
+      {debtModal && (
+        <Modal title="Nova dívida" onClose={() => setDebtModal(false)}>
+          <div className="rt-field">
+            <label>Nome</label>
+            <input className="rt-input" style={{ width: "100%" }} value={db.name} autoFocus
+              onChange={(e) => setDb({ ...db, name: e.target.value })} placeholder="Ex.: Cartão Nubank, Boleto da loja" />
+          </div>
+          <div className="rt-field">
+            <label>Valor total da dívida (R$)</label>
+            <input className="rt-input" style={{ width: "100%" }} inputMode="decimal" value={db.total}
+              onChange={(e) => setDb({ ...db, total: e.target.value })} placeholder="Ex.: 1.250,00" />
+          </div>
+          <div className="rt-field">
+            <label>Vencimento (opcional)</label>
+            <input className="rt-input" style={{ width: "100%" }} type="date" value={db.due}
+              onChange={(e) => setDb({ ...db, due: e.target.value })} />
+          </div>
+          <button className="rt-modal-btn" style={{ background: "#EF4444", color: "#fff" }} onClick={addDebt}>Salvar dívida</button>
+        </Modal>
+      )}
+
+      {planModal && (
+        <Modal title="Novo gasto previsto" onClose={() => setPlanModal(false)}>
+          <div className="rt-field">
+            <label>Nome</label>
+            <input className="rt-input" style={{ width: "100%" }} value={pl.name} autoFocus
+              onChange={(e) => setPl({ ...pl, name: e.target.value })} placeholder="Ex.: Pneu da moto, presente" />
+          </div>
+          <div className="rt-field">
+            <label>Valor (R$)</label>
+            <input className="rt-input" style={{ width: "100%" }} inputMode="decimal" value={pl.value}
+              onChange={(e) => setPl({ ...pl, value: e.target.value })} placeholder="Ex.: 300" />
+          </div>
+          <div className="rt-field">
+            <label>Mês previsto (opcional)</label>
+            <input className="rt-input" style={{ width: "100%" }} type="month" value={pl.month}
+              onChange={(e) => setPl({ ...pl, month: e.target.value })} />
+          </div>
+          <button className="rt-modal-btn" style={{ background: "#FFFFFF" }} onClick={addPlanned}>Salvar gasto previsto</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------- BACKUP ---------------------------------- */
+function BackupCard({ state, setState }) {
+  const fileRef = useRef(null);
+  const [msg, setMsg] = useState(null);
+
+  const doExport = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `rotina-backup-${keyOf(new Date())}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setMsg({ err: false, text: "Backup gerado. Salve o arquivo em Arquivos/iCloud." });
+  };
+
+  const doImport = (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data.days) throw new Error("formato");
+        if (!data.finance) data.finance = defaultFinance();
+        setState(data);
+        setMsg({ err: false, text: "Backup restaurado com sucesso!" });
+      } catch {
+        setMsg({ err: true, text: "Arquivo inválido. Use um backup gerado por este app." });
+      }
+    };
+    reader.readAsText(file);
+    ev.target.value = "";
+  };
+
+  return (
+    <div className="rt-card">
+      <div className="rt-secttl">
+        <Download size={18} color="#3B82F6" />
+        <h2>Backup dos dados</h2>
+      </div>
+      <div className="rt-empty" style={{ padding: "0 0 10px", textAlign: "left" }}>
+        Seus dados vivem só neste aparelho. Exporte de vez em quando e guarde o arquivo no iCloud/Drive.
+      </div>
+      <div style={{ display: "flex", gap: 10 }}>
+        <button className="rt-bigbtn wk" style={{ background: "#3B82F6" }} onClick={doExport}>
+          <Download size={17} /> Exportar
+        </button>
+        <button className="rt-bigbtn wk" style={{ background: "#262626", color: "#FFFFFF" }} onClick={() => fileRef.current?.click()}>
+          <Upload size={17} /> Importar
+        </button>
+      </div>
+      <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: "none" }} onChange={doImport} />
+      {msg && <div className="rt-fin-feedback" style={{ color: msg.err ? "#EF4444" : "#22C55E" }}>{msg.err ? "✕ " : "✓ "}{msg.text}</div>}
+    </div>
+  );
+}
+
+/* ----------------------- ALMANAQUE EDITORIAL ----------------------------- */
+function EditorialView({ state, setState, sel }) {
+  const [carTxt, setCarTxt] = useState("");
+  const ed = state.editorial || defaultEditorial();
+  const wk = weekKeyOf(sel);
+  const done = ed.weeks[wk]?.done || {};
+
+  const setEd = (patch) => setState((s) => ({ ...s, editorial: { ...ed, ...patch } }));
+  const toggleStop = (id) => setEd({
+    weeks: { ...ed.weeks, [wk]: { done: { ...done, [id]: !done[id] } } },
+  });
+
+  const doneCount = ORDER.reduce((a, dow) =>
+    a + EDITORIAL[dow].stops.filter((_, i) => done[stopId(dow, i)]).length, 0);
+  const pct = Math.round((doneCount / TOTAL_STOPS) * 100);
+
+  const dias = daysUntil(COLACAO, new Date());
+  const monday = parseKey(wk);
+  const sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+
+  const addCar = () => {
+    if (!carTxt.trim()) return;
+    setEd({ carousels: [...(ed.carousels || []), { id: uid(), text: carTxt.trim(), done: false }] });
+    setCarTxt("");
+  };
+  const toggleCar = (id) => setEd({ carousels: ed.carousels.map((c) => c.id === id ? { ...c, done: !c.done } : c) });
+  const delCar = (id) => setEd({ carousels: ed.carousels.filter((c) => c.id !== id) });
+
+  return (
+    <>
+      {/* cabeçalho do almanaque */}
+      <div className="rt-card rt-alm">
+        <div className="rt-alm-eyebrow">@at.danielsales · temporada de inverno · 2026</div>
+        <div className="rt-alm-ttl">Almanaque Editorial</div>
+        <div className="rt-alm-sub">guia de viagem da Fase 1 — autoridade &amp; audiência</div>
+        {dias > 0 && (
+          <div className="rt-alm-count"><Sparkles size={13} /> faltam {dias} dias para a colação — 08 de agosto</div>
+        )}
+      </div>
+
+      {/* fases */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Layers size={18} color="#FFFFFF" />
+          <h2>Estação atual</h2>
+        </div>
+        <div className="rt-phases">
+          {PHASES.map((p, i) => (
+            <div key={p.n} className={`rt-phase ${i === 0 ? "on" : ""}`}>
+              <div className="rt-phase-n">{p.n}</div>
+              <div className="rt-phase-w">{p.when}</div>
+            </div>
+          ))}
+        </div>
+        <div className="rt-alm-rule">{PHASES[0].rule}</div>
+      </div>
+
+      {/* itinerário */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Newspaper size={18} color="#3B82F6" />
+          <h2>Itinerário da semana</h2>
+        </div>
+        <div className="rt-ed-prog">
+          <span>{doneCount} de {TOTAL_STOPS} paradas · {pct}%</span>
+          <span className="rt-ed-week">{monday.getDate()}–{sunday.getDate()} {MO[sunday.getMonth()]}</span>
+        </div>
+        <div className="rt-bar" style={{ marginBottom: 4 }}>
+          <div className="rt-bar-fill" style={{ width: `${pct}%`, background: "#3B82F6" }} />
+        </div>
+      </div>
+
+      {ORDER.map((dow) => {
+        const d = EDITORIAL[dow];
+        const isToday = dow === new Date().getDay();
+        const dCount = d.stops.filter((_, i) => done[stopId(dow, i)]).length;
+        return (
+          <div className={`rt-card rt-ed-day ${isToday ? "hoje" : ""}`} key={dow}>
+            <div className="rt-ed-head">
+              <div>
+                <span className="rt-ed-dow">{DAY_FULL[dow]}</span>
+                <span className="rt-ed-est">{d.estacao}</span>
+                {isToday && <span className="rt-ed-hoje">· HOJE ·</span>}
+              </div>
+              <span className="rt-ed-frac">{dCount}/{d.stops.length}</span>
+            </div>
+            {d.stops.map((s, i) => {
+              const id = stopId(dow, i);
+              const on = !!done[id];
+              return (
+                <div className="rt-row" key={id}>
+                  <button className={`rt-check ${on ? "on" : ""}`} onClick={() => toggleStop(id)}>
+                    {on && <Check size={15} color="#111" strokeWidth={3} />}
+                  </button>
+                  <span className="rt-ed-time">{s.t}</span>
+                  <span className={`rt-row-tx ${on ? "done" : ""}`} style={{ fontSize: 14 }}>{s.d}</span>
+                  <span className="rt-ed-kind" style={{ color: KIND_COLORS[s.k] }}>{s.k}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+
+      {/* fila de carrosséis */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Layers size={18} color="#FFFFFF" />
+          <h2>Fila de carrosséis</h2>
+        </div>
+        {(!ed.carousels || ed.carousels.length === 0) && (
+          <div className="rt-empty">Ideias e roteiros na fila. Vão saindo conforme você produz.</div>
+        )}
+        {(ed.carousels || []).map((c) => (
+          <div className="rt-row" key={c.id}>
+            <button className={`rt-check ${c.done ? "on" : ""}`} onClick={() => toggleCar(c.id)}>
+              {c.done && <Check size={15} color="#111" strokeWidth={3} />}
+            </button>
+            <span className={`rt-row-tx ${c.done ? "done" : ""}`}>{c.text}</span>
+            <button className="rt-iconbtn" onClick={() => delCar(c.id)}><Trash2 size={17} /></button>
+          </div>
+        ))}
+        <div className="rt-add">
+          <input className="rt-input" placeholder="Ideia de carrossel" value={carTxt}
+            onChange={(e) => setCarTxt(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCar()} />
+          <button className="rt-addbtn" style={{ background: "#FFFFFF" }} onClick={addCar}><Plus size={20} color="#111" /></button>
+        </div>
+      </div>
+
+      {/* regra de ouro */}
+      <div className="rt-card rt-gold">
+        <div className="rt-gold-ttl">Na dúvida, não publica · regra de ouro</div>
+        <div className="rt-gold-sub">Sábado é descanso. A linha continua na segunda. ✦</div>
+        <div className="rt-gold-quote">"Melhor consistência sustentável que picos seguidos de sumiço." — o itinerário zera toda segunda-feira.</div>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------ JORNADA ---------------------------------- */
+function JourneyCard({ state, setState, game }) {
+  const [cycModal, setCycModal] = useState(false);
+  const [cy, setCy] = useState({ name: "", days: 66 });
+  const cycle = state.game?.cycle || null;
+
+  const radarData = Object.entries(game.attrs).map(([k, xp]) => ({
+    attr: `${k} ${lvlOf(xp)}`, lvl: lvlOf(xp),
+  }));
+  const maxLvl = Math.max(3, ...radarData.map((r) => r.lvl));
+
+  const startCycle = () => {
+    if (!cy.name.trim()) return;
+    setState((s) => ({ ...s, game: { ...s.game, cycle: { name: cy.name.trim(), days: cy.days, start: keyOf(new Date()) } } }));
+    setCy({ name: "", days: 66 });
+    setCycModal(false);
+  };
+  const endCycle = () => setState((s) => ({ ...s, game: { ...s.game, cycle: null } }));
+
+  let cInfo = null;
+  if (cycle) {
+    const start = parseKey(cycle.start);
+    const elapsed = Math.max(1, Math.floor((new Date() - start) / 86400000) + 1);
+    let activeInCycle = 0;
+    for (let i = 0; i < Math.min(elapsed, cycle.days); i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      if (game.active.has(keyOf(d))) activeInCycle++;
+    }
+    cInfo = { dayN: Math.min(elapsed, cycle.days), activeInCycle, over: elapsed > cycle.days };
+  }
+
+  const unlocked = ACHIEVEMENTS.filter((a) => a.test(game.counts, game.streak));
+
+  return (
+    <>
+      {/* atributos */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Swords size={18} color="#3B82F6" />
+          <h2>Atributos · nível {lvlOf(game.total)}</h2>
+        </div>
+        <div style={{ height: 200, marginTop: -6 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <RadarChart data={radarData} outerRadius="72%">
+              <PolarGrid stroke="#262626" />
+              <PolarAngleAxis dataKey="attr" tick={{ fill: "#A3A3A3", fontSize: 11, fontWeight: 600 }} />
+              <Radar dataKey="lvl" stroke="#3B82F6" fill="#3B82F6" fillOpacity={0.25} domain={[0, maxLvl]} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="rt-j-attrs">
+          {Object.entries(game.attrs).map(([k, xp]) => (
+            <div key={k} className="rt-j-attr">
+              <span className="rt-j-attr-dot" style={{ background: ATTR_COLORS[k] }} />
+              <span className="rt-j-attr-n">{k}</span>
+              <span className="rt-j-attr-l rt-num">nv {lvlOf(xp)}</span>
+              <span className="rt-j-attr-xp">{xp} XP</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ciclo */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Zap size={18} color="#22C55E" />
+          <h2>Ciclo</h2>
+        </div>
+        {!cycle ? (
+          <>
+            <div className="rt-empty" style={{ textAlign: "left", padding: "0 0 10px" }}>
+              Um ciclo dá início, meio e fim à sua rotina — "dia 23 de 66", não "mais um dia".
+            </div>
+            <button className="rt-bigbtn wk" style={{ background: "#22C55E" }} onClick={() => setCycModal(true)}>
+              <Zap size={18} /> Iniciar ciclo
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="rt-goal-top">
+              <span className="rt-goal-name">{cycle.name}</span>
+              <span className="rt-goal-val rt-num" style={{ color: "#22C55E" }}>dia {cInfo.dayN}<span style={{ color: "var(--dim)", fontSize: 14 }}>/{cycle.days}</span></span>
+            </div>
+            <div className="rt-bar"><div className="rt-bar-fill" style={{ width: `${(cInfo.dayN / cycle.days) * 100}%`, background: "#22C55E" }} /></div>
+            <div className="rt-fin-parcela" style={{ marginTop: 7 }}>
+              {cInfo.activeInCycle} dia{cInfo.activeInCycle !== 1 ? "s" : ""} ativo{cInfo.activeInCycle !== 1 ? "s" : ""} até aqui
+              {cInfo.over && " · ciclo completo! 🎉"}
+            </div>
+            <button className="rt-bigbtn wk" style={{ background: cInfo.over ? "#22C55E" : "#161616", color: cInfo.over ? "#fff" : "#A3A3A3", marginTop: 12 }} onClick={endCycle}>
+              {cInfo.over ? "Fechar ciclo e começar outro" : "Encerrar ciclo"}
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* conquistas */}
+      <div className="rt-card">
+        <div className="rt-secttl">
+          <Trophy size={18} color="#FFFFFF" />
+          <h2>Conquistas · {unlocked.length}/{ACHIEVEMENTS.length}</h2>
+        </div>
+        <div className="rt-j-achs">
+          {ACHIEVEMENTS.map((a) => {
+            const on = unlocked.includes(a);
+            return (
+              <div key={a.id} className={`rt-j-ach ${on ? "on" : ""}`}>
+                <span className="rt-j-ach-ic">{a.icon}</span>
+                <span>{a.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {cycModal && (
+        <Modal title="Novo ciclo" onClose={() => setCycModal(false)}>
+          <div className="rt-field">
+            <label>Nome do ciclo</label>
+            <input className="rt-input" style={{ width: "100%" }} value={cy.name} autoFocus
+              onChange={(e) => setCy({ ...cy, name: e.target.value })} placeholder='Ex.: "Projeto Colação", "Reset Financeiro"' />
+          </div>
+          <div className="rt-field">
+            <label>Duração</label>
+            <div className="rt-colorrow">
+              {CYCLE_PRESETS.map((d) => (
+                <button key={d} className="rt-preset" style={cy.days === d ? { borderColor: "#22C55E", color: "#22C55E" } : {}}
+                  onClick={() => setCy({ ...cy, days: d })}>{d} dias</button>
+              ))}
+            </div>
+          </div>
+          <button className="rt-modal-btn" style={{ background: "#22C55E" }} onClick={startCycle}>Começar hoje</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
